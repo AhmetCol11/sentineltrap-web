@@ -1,8 +1,8 @@
 # SentinelTrap-Web 🛡️
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue?style=flat-square&logo=python)
-![Flask](https://img.shields.io/badge/Flask-3.0-black?style=flat-square&logo=flask)
-![Streamlit](https://img.shields.io/badge/Streamlit-1.36-red?style=flat-square&logo=streamlit)
+![Flask](https://img.shields.io/badge/Flask-3.1-black?style=flat-square&logo=flask)
+![Streamlit](https://img.shields.io/badge/Streamlit-1.69-red?style=flat-square&logo=streamlit)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
 ![Security](https://img.shields.io/badge/Security-BlueTeam-blue?style=flat-square&logo=shield)
 
@@ -84,7 +84,7 @@ cd sentineltrap-web
 cp .env.example .env
 
 # Edit .env with your values
-# SECRET_KEY=your-secret-here
+# SECRET_KEY can stay empty: a random key is generated on every start
 ```
 
 ### 3. Create virtual environment & install dependencies
@@ -118,18 +118,19 @@ This will:
 
 ## 🔐 Security & Environment
 
-All sensitive configuration is managed via environment variables — **zero hardcoded secrets**:
+All sensitive configuration is managed via environment variables — **zero hardcoded secrets**. Submitted passwords are never stored; only their length and matched attack signature are logged.
 
 ```bash
 # .env (never commit this file)
-SECRET_KEY=your-secret-key
+SECRET_KEY=            # empty = random on every start
+TRUST_PROXY=0          # 1 only behind your own reverse proxy
 FLASK_PORT=5000
 STREAMLIT_PORT=8501
 DB_PATH=app/attacks.db
 ```
 
 See [`.env.example`](.env.example) for the full template.  
-See [`docs/security-review.md`](docs/security-review.md) for the full enterprise security audit.
+See [`docs/security-review.md`](docs/security-review.md) for the security review.
 
 ---
 
@@ -150,6 +151,8 @@ sentineltrap-web/
 ├── baslat.bat         # One-click Windows launcher
 ├── Dockerfile
 ├── docker-compose.yml
+├── tests/
+│   └── test_security.py   # python -m unittest discover tests
 └── requirements.txt
 ```
 

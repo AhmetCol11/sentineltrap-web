@@ -1,18 +1,33 @@
-version:  3.8
 services:
   flask:
     build: .
     container_name: sentineltrap-flask
     command: python app/server.py
+    environment:
+      DB_PATH: /data/attacks.db
+      SECRET_KEY: ${SECRET_KEY:-}
     ports:
-      - 5000:5000
+      - "5000:5000"
     volumes:
-      - .:/app
+      - attacks:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
   streamlit:
     build: .
     container_name: sentineltrap-dashboard
-    command: streamlit run dashboard/app.py --server.port 8501 --server.enableCORS false
+    command: streamlit run dashboard/app.py --server.address 0.0.0.0 --server.port 8501
+    environment:
+      DB_PATH: /data/attacks.db
     ports:
-      - 8501:8501
+      - "127.0.0.1:8501:8501"
     volumes:
-      - .:/app
+      - attacks:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  attacks:

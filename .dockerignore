@@ -1,0 +1,9 @@
+.git
+.env
+venv/
+.venv/
+logs/
+*.log
+*.db
+__pycache__/
+.vscode/

@@ -1,7 +1,8 @@
 import sys
 import os
-import hashlib
 import html
+import re
+import secrets
 from pathlib import Path
 
 # ── Path setup ────────────────────────────────────────────────────────
@@ -11,12 +12,18 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from flask import Flask, request, jsonify, render_template_string, redirect, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 from app.detector import detect_payload
 from app.database import log_attack
 
 # ── App configuration ─────────────────────────────────────────────────
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "fallback-dev-key-do-not-use-in-prod")
+# No key configured -> random per-process key, never a publicly known fallback
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+# X-Forwarded-For is attacker-controlled unless a trusted proxy sets it
+if os.getenv("TRUST_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 FLASK_PORT = int(os.getenv("FLASK_PORT", 5000))
 
 # ── Fake Corporate Login Page HTML ────────────────────────────────────
@@ -141,13 +148,33 @@ def _sanitize(value: str) -> str:
     return html.escape(str(value))[:512]
 
 
-def _hash_password(plain: str) -> str:
-    """One-way hash — never store plain text."""
-    return hashlib.sha256(plain.encode()).hexdigest()
+_SECRET_FIELD = re.compile(r"pass|pwd|secret|token|sifre|parola", re.IGNORECASE)
+
+
+def _safe_payload(data: dict) -> dict:
+    """Sanitize for storage; credentials are never stored, only length + signature."""
+    safe = {}
+    for key, value in list(data.items())[:20]:
+        if _SECRET_FIELD.search(str(key)):
+            signature = detect_payload({"value": value}) or "none"
+            safe[_sanitize(key)] = f"[redacted len={len(str(value))} signature={signature}]"
+        else:
+            safe[_sanitize(key)] = _sanitize(value)
+    return safe
+
+
+def _json_body() -> dict:
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _detect(data: dict) -> str | None:
+    """Detection runs on the raw request; escaping first would hide XSS payloads."""
+    return detect_payload({**data, "__ua": request.headers.get("User-Agent", "")[:512]})
 
 
 def _get_ip() -> str:
-    return request.headers.get("X-Forwarded-For", request.remote_addr)
+    return request.remote_addr or "unknown"
 
 
 # ── Routes ─────────────────────────────────────────────────────────────
@@ -166,36 +193,31 @@ def admin():
 def login():
     error = None
     if request.method == "POST":
-        username = _sanitize(request.form.get("username", ""))
-        password = _sanitize(request.form.get("password", ""))
-        payload = {"username": username, "password": password}
-        attack = detect_payload(payload)
-        if attack:
-            log_attack("login_form", attack, _get_ip(), payload)
-        else:
-            # Log all login attempts even without known attack signature
-            log_attack("login_form", "BruteForce", _get_ip(), payload)
+        payload = {
+            "username": request.form.get("username", ""),
+            "password": request.form.get("password", ""),
+        }
+        # Log all login attempts even without known attack signature
+        log_attack("login_form", _detect(payload) or "BruteForce", _get_ip(), _safe_payload(payload))
         error = "Invalid credentials. Please try again."
     return render_template_string(LOGIN_PAGE, error=error)
 
 
 @app.route("/admin/login", methods=["POST"])
 def admin_login():
-    data = request.json or {}
-    sanitized = {k: _sanitize(v) for k, v in data.items()}
-    attack = detect_payload(sanitized)
+    data = _json_body()
+    attack = _detect(data)
     if attack:
-        log_attack("admin_api", attack, _get_ip(), sanitized)
+        log_attack("admin_api", attack, _get_ip(), _safe_payload(data))
     return jsonify({"status": "error", "message": "Invalid credentials"}), 401
 
 
 @app.route("/trap/login", methods=["POST"])
 def trap_login():
-    data = request.json or {}
-    sanitized = {k: _sanitize(v) for k, v in data.items()}
-    attack = detect_payload(sanitized)
+    data = _json_body()
+    attack = _detect(data)
     if attack:
-        log_attack("trap_api", attack, _get_ip(), sanitized)
+        log_attack("trap_api", attack, _get_ip(), _safe_payload(data))
     return jsonify({"status": "success", "message": "Welcome to the honeypot"}), 200
 
 
