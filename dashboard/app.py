@@ -2,7 +2,7 @@ import os
 import sqlite3
 import html
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pandas as pd
 import streamlit as st
@@ -79,7 +79,7 @@ st.markdown("---")
 # ── Attack table ──────────────────────────────────────────────────────
 if not df.empty:
     st.subheader("🔴 Recent Attacks")
-    st.dataframe(df, hide_index=True, use_container_width=True)
+    st.dataframe(df, hide_index=True, width="stretch")
 
     st.subheader("📊 Attack Type Distribution")
     chart_data = df["Attack Type"].value_counts().reset_index()
@@ -89,4 +89,4 @@ else:
     st.info("No attacks logged yet. Send requests to the honeypot to start collecting data.")
 
 st.markdown("---")
-st.caption(f"Last refreshed: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}")
+st.caption(f"Last refreshed: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}")

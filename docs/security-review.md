@@ -1,7 +1,7 @@
 # SentinelTrap-Web — Security Review
 
 > **Classification:** Public Portfolio  
-> **Reviewed:** 2026-10-01  
+> **Reviewed:** 2026-12-25  
 > **Standard:** OWASP Top 10, CWE/SANS Top 25
 
 ---
@@ -11,7 +11,7 @@
 | Item | Status | Notes |
 |------|--------|-------|
 | Hardcoded secrets | ✅ NONE | All secrets removed from source code |
-| `SECRET_KEY` | ✅ ENV | Loaded via `os.getenv("SECRET_KEY")` with dotenv |
+| `SECRET_KEY` | ✅ ENV | From environment; if missing, a random key is generated per process |
 | `DB_PATH` | ✅ ENV | Loaded via `os.getenv("DB_PATH")` with dotenv |
 | `.env` committed | ✅ BLOCKED | Listed in `.gitignore` |
 | `.env.example` | ✅ PROVIDED | Safe placeholder values only — no real keys |
@@ -24,11 +24,11 @@
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Plain-text storage | ✅ NONE | No passwords stored anywhere |
-| Credential comparison | ✅ HASHED | `hashlib.sha256` used for any credential check |
+| Password storage | ✅ NONE | Password-like fields are redacted; only length and matched signature are logged |
+| Credential comparison | ✅ NONE | There are no real accounts, so nothing is compared |
 | Honeypot auth bypass | ✅ INTENTIONAL | Honeypot endpoints always return error/success to trap attackers — no real auth |
 
-**Policy:** The honeypot intentionally accepts all login attempts (trap endpoint) to lure and log attackers. No real user credentials exist. If credential comparison is ever needed, `hashlib.sha256` is used — plain-text comparison is forbidden.
+**Policy:** The honeypot intentionally accepts all login attempts (trap endpoint) to lure and log attackers. No real user credentials exist. Passwords typed into the trap are discarded, because a visitor may enter a real one by mistake.
 
 ---
 
@@ -36,7 +36,7 @@
 
 ### 3a. Input Sanitization
 
-All incoming request data passes through `_sanitize()` in `server.py` before storage or analysis:
+All incoming request data passes through `_safe_payload()` / `_sanitize()` in `server.py` before storage. Detection runs on the raw value, since escaping first would hide XSS payloads:
 
 ```python
 def _sanitize(value: str) -> str:
@@ -44,17 +44,17 @@ def _sanitize(value: str) -> str:
 ```
 
 - **HTML entity encoding** prevents XSS in any downstream rendering
-- **Length cap (512 chars)** prevents log flooding / DoS via oversized payloads
+- **Length cap (512 chars)** plus a 16 KB request limit and a 10,000-row database cap limit log flooding
 
 ### 3b. Detection Engine (`app/detector.py`)
 
-The detection engine uses compiled regex patterns against sanitized input:
+The detection engine uses compiled regex patterns against raw input:
 
 | Attack Type | Patterns Covered |
 |-------------|-----------------|
 | **SQL Injection** | `OR`, `AND`, `SELECT`, `UNION`, `DROP`, `INSERT`, `UPDATE`, `EXEC`, quote chars, `1=1` |
 | **XSS** | `<script>`, `javascript:`, `onerror=`, `onload=`, `alert()`, `document.cookie`, `eval()` |
-| **Scanner / Recon** | `sqlmap`, `nikto`, `nmap`, `masscan`, `nessus`, `dirbuster`, `metasploit`, path traversal patterns |
+| **Scanner / Recon** | `sqlmap`, `nikto`, `nmap`, `masscan`, `nessus`, `dirbuster`, `metasploit` |
 | **Path Traversal** | `../`, `etc/passwd`, `cmd.exe`, `powershell` |
 
 ### 3c. Database Safety
@@ -107,7 +107,8 @@ Internet (Attacker)
 
 | Risk | Mitigation |
 |------|-----------|
-| Attacker pivoting to internal systems | Flask binds to `0.0.0.0:5000` only; Dashboard on `127.0.0.1:8501` (not externally reachable) |
+| Attacker pivoting to internal systems | Flask binds to `0.0.0.0:5000` only; `baslat.bat` and `docker-compose.yml` publish the dashboard on `127.0.0.1:8501` only |
+| Spoofed source IP | `X-Forwarded-For` is ignored unless `TRUST_PROXY=1` |
 | Payload execution | All payloads treated as **data strings only** — never executed or eval'd |
 | Log injection | All input HTML-escaped and length-capped before storage |
 | Database exposure | SQLite file excluded from git and not served over any network interface |
@@ -133,4 +134,4 @@ For production/research environments, deploy the Flask honeypot in an **isolated
 
 ---
 
-*This document is auto-generated for portfolio and educational purposes. SentinelTrap-Web is a research honeypot — do not deploy on production systems without additional hardening.*
+*This is a self-review for portfolio and educational purposes, not an independent audit. SentinelTrap-Web is a research honeypot — do not deploy on production systems without additional hardening.*
